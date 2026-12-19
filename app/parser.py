@@ -55,10 +55,31 @@ def _criterion(text: str) -> str:
 
 
 def _subject(text: str, kind: str) -> str | None:
+    # Handles possessive names:
+    # "Neha's CGPA is 8.0"
+    # "Dev's corrected CGPA is 8.0"
+    possessive_patterns = (
+        r"\b([A-Z][A-Za-z.-]*)['’]s\s+"
+        r"(?:corrected\s+)?(?:official\s+)?"
+        r"(?:cgpa|backlogs?|arrears?)\b",
+
+        r"\b([A-Z][A-Za-z.-]*)['’]s\s+"
+        r"(?:corrected\s+)?(?:student\s+)?record\b",
+    )
+
+    for pattern in possessive_patterns:
+        match = re.search(pattern, text, re.I)
+        if match:
+            return match.group(1).strip()
+
     patterns = (
-        r"\b(?:for|drive|company|at)\s+([A-Z][A-Za-z0-9&.-]*(?:\s+[A-Z][A-Za-z0-9&.-]*)?)",
+        r"\b(?:for|drive|company|at)\s+"
+        r"([A-Z][A-Za-z0-9&.-]*(?:\s+[A-Z][A-Za-z0-9&.-]*)?)",
+
         r"\b(?:student|candidate)\s+([A-Z][a-z]+)\b",
-        r"\b([A-Z][a-z]+)\s+(?:has|have|holds|CGPA|backlogs?)\b",
+
+        r"\b([A-Z][a-z]+)\s+"
+        r"(?:has|have|holds|CGPA|backlogs?)\b",
     )
 
     for pattern in patterns:
@@ -78,11 +99,56 @@ def _value_operator(
     lowered = text.lower()
 
     if criterion == "cgpa":
+        number_pattern = r"(\d+(?:\.\d+)?)"
+
+        # Handles:
+        # "Minimum CGPA 6.0"
+        # "At least CGPA 6.0"
+        # "Minimum of 6.0 CGPA"
+        threshold_match = re.search(
+            r"\b(minimum|at least|not less than|more than|>=|≥|>)"
+            r"\s+(?:of\s+)?(?:cgpa\s+)?"
+            + number_pattern
+            + r"(?:\s*cgpa)?\b",
+            text,
+            re.I,
+        )
+
+        if not threshold_match:
+            threshold_match = re.search(
+                r"\b(minimum|at least|not less than|more than|>=|≥|>)"
+                r"\s+(?:of\s+)?"
+                + number_pattern
+                + r"\s*(?:cgpa|grade point average)\b",
+                text,
+                re.I,
+            )
+
+        if threshold_match:
+            operator_text = threshold_match.group(1).lower()
+            number = float(threshold_match.group(2))
+
+            if number.is_integer():
+                number = int(number)
+
+            if operator_text in {
+                "minimum", "at least", "not less than", ">=", "≥"
+            }:
+                return number, ">="
+
+            return number, ">"
+
+        # Handles:
+        # "CGPA at least 7.0"
+        # "CGPA is minimum 7.0"
+        # "CGPA of 7.0"
+        # "CGPA 7.2"
         match = re.search(
             r"\bcgpa\b[^.\n]{0,70}?"
             r"(?:(?:is|of)\s*)?"
             r"(at least|minimum|not less than|>=|≥|more than|>)?"
-            r"\s*(\d+(?:\.\d+)?)",
+            r"\s*"
+            + number_pattern,
             text,
             re.I,
         )
@@ -104,9 +170,9 @@ def _value_operator(
 
             return number, "="
 
-        # Also support formats such as "7.2 CGPA".
+        # Also supports "7.2 CGPA".
         match = re.search(
-            r"(\d+(?:\.\d+)?)\s*(?:cgpa|grade point)",
+            number_pattern + r"\s*(?:cgpa|grade point)",
             text,
             re.I,
         )
