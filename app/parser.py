@@ -161,7 +161,7 @@ def _value_operator(
         )
 
         if match:
-            number = float(match.group(3))
+            number = float(match.group(2))
             if number.is_integer():
                 number = int(number)
 
