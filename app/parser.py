@@ -7,8 +7,16 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 CRITERIA: dict[str, tuple[str, ...]] = {
-    "cgpa": (r"\bcgpa\b", r"\bgrade point average\b"),
-    "backlogs": (r"\b(?:active )?backlogs?\b", r"\barrears?\b"),
+    "cgpa": (
+        r"\bcgpa\b",
+        r"\bgrade point average\b",
+        r"\bcumulative grade point average\b",
+    ),
+    "backlogs": (
+        r"\b(?:active )?backlogs?\b",
+        r"\barrears?\b",
+        r"\bbacklog\b",
+    ),
 }
 
 INFORMAL_MARKERS = (
@@ -55,13 +63,10 @@ def _criterion(text: str) -> str:
 
 
 def _subject(text: str, kind: str) -> str | None:
-    # Handles possessive names:
-    # "Neha's CGPA is 8.0"
-    # "Dev's corrected CGPA is 8.0"
     possessive_patterns = (
         r"\b([A-Z][A-Za-z.-]*)['’]s\s+"
         r"(?:corrected\s+)?(?:official\s+)?"
-        r"(?:cgpa|backlogs?|arrears?)\b",
+        r"(?:cumulative\s+grade point average|grade point average|cgpa|backlogs?|arrears?)\b",
 
         r"\b([A-Z][A-Za-z.-]*)['’]s\s+"
         r"(?:corrected\s+)?(?:student\s+)?record\b",
@@ -101,78 +106,92 @@ def _value_operator(
     if criterion == "cgpa":
         number_pattern = r"(\d+(?:\.\d+)?)"
 
-        # Handles:
-        # "Minimum CGPA 6.0"
-        # "At least CGPA 6.0"
-        # "Minimum of 6.0 CGPA"
+        # Strict and inclusive threshold phrases.
         threshold_match = re.search(
-            r"\b(minimum|at least|not less than|more than|>=|≥|>)"
-            r"\s+(?:of\s+)?(?:cgpa\s+)?"
+            r"\b("
+            r"strictly\s+greater\s+than|"
+            r"greater\s+than\s+or\s+equal\s+to|"
+            r"at\s+least|"
+            r"not\s+less\s+than|"
+            r"minimum|"
+            r"more\s+than|"
+            r"greater\s+than|"
+            r">=|≥|>"
+            r")\s+(?:of\s+)?(?:cgpa\s+)?"
             + number_pattern
             + r"(?:\s*cgpa)?\b",
             text,
             re.I,
         )
 
-        if not threshold_match:
-            threshold_match = re.search(
-                r"\b(minimum|at least|not less than|more than|>=|≥|>)"
-                r"\s+(?:of\s+)?"
-                + number_pattern
-                + r"\s*(?:cgpa|grade point average)\b",
-                text,
-                re.I,
-            )
-
         if threshold_match:
-            operator_text = threshold_match.group(1).lower()
+            operator_text = re.sub(
+                r"\s+", " ", threshold_match.group(1).lower()
+            )
             number = float(threshold_match.group(2))
 
             if number.is_integer():
                 number = int(number)
 
             if operator_text in {
-                "minimum", "at least", "not less than", ">=", "≥"
+                "minimum",
+                "at least",
+                "not less than",
+                "greater than or equal to",
+                ">=",
+                "≥",
             }:
                 return number, ">="
 
             return number, ">"
 
-        # Handles:
-        # "CGPA at least 7.0"
-        # "CGPA is minimum 7.0"
-        # "CGPA of 7.0"
-        # "CGPA 7.2"
+        # Handles: CGPA greater than 7.0
+        # and CGPA is minimum 7.0.
         match = re.search(
-            r"\bcgpa\b[^.\n]{0,70}?"
-            r"(?:(?:is|of)\s*)?"
-            r"(at least|minimum|not less than|>=|≥|more than|>)?"
-            r"\s*"
+            r"(?:cgpa|cumulative grade point average|grade point average)"
+            r"[^.\n]{0,70}?"
+            r"(strictly\s+greater\s+than|"
+            r"greater\s+than\s+or\s+equal\s+to|"
+            r"at least|minimum|not less than|"
+            r"more than|greater than|>=|≥|>)?"
+            r"\s*(?:of\s+)?"
             + number_pattern,
             text,
             re.I,
         )
 
         if match:
-            number = float(match.group(2))
+            number = float(match.group(3))
             if number.is_integer():
                 number = int(number)
 
-            operator_text = (match.group(1) or "").lower()
+            operator_text = re.sub(
+                r"\s+", " ", (match.group(1) or "").lower()
+            )
 
             if operator_text in {
-                "at least", "minimum", "not less than", ">=", "≥"
+                "at least",
+                "minimum",
+                "not less than",
+                "greater than or equal to",
+                ">=",
+                "≥",
             }:
                 return number, ">="
 
-            if operator_text in {"more than", ">"}:
+            if operator_text in {
+                "more than",
+                "greater than",
+                "strictly greater than",
+                ">",
+            }:
                 return number, ">"
 
             return number, "="
 
-        # Also supports "7.2 CGPA".
+        # Handles: Minimum 7.0 CGPA / 7.2 CGPA.
         match = re.search(
-            number_pattern + r"\s*(?:cgpa|grade point)",
+            number_pattern + r"\s*(?:cgpa|grade point average)",
             text,
             re.I,
         )
@@ -193,16 +212,58 @@ def _value_operator(
         ):
             return 0, "="
 
+        # Handles: one active backlog / 1 active backlog.
         match = re.search(
-            r"\b(\d+)\s+(?:active\s+)?(?:backlogs?|arrears?)\b",
+            r"\b(one|two|three|four|five|\d+)\s+"
+            r"(?:active\s+)?(?:backlogs?|arrears?)\b",
             lowered,
         )
 
         if match:
-            return int(match.group(1)), "="
+            number_words = {
+                "one": 1,
+                "two": 2,
+                "three": 3,
+                "four": 4,
+                "five": 5,
+            }
+            token = match.group(1)
+            return number_words.get(token, int(token) if token.isdigit() else 1), "="
 
+        # Handles: has an active backlog.
         if re.search(
             r"\b(?:has|have)\s+(?:an?\s+)?active\s+backlog\b",
+            lowered,
+        ):
+            return 1, "="
+
+        # Handles: has not cleared one subject and
+        # the resulting backlog remains active.
+        negative_backlog = re.search(
+            r"\b(?:not\s+cleared|uncleared|failed\s+to\s+clear)"
+            r"\s+(one|two|three|four|five|\d+)\s+"
+            r"(?:subject|course|paper|exam|coursework)\b"
+            r"[^.\n]{0,100}\b(?:backlog|arrear)\w*\b"
+            r"[^.\n]{0,50}\bactive\b",
+            lowered,
+        )
+
+        if negative_backlog:
+            number_words = {
+                "one": 1,
+                "two": 2,
+                "three": 3,
+                "four": 4,
+                "five": 5,
+            }
+            token = negative_backlog.group(1)
+            return number_words.get(
+                token, int(token) if token.isdigit() else 1
+            ), "="
+
+        if re.search(
+            r"\b(?:backlogs?|arrears?)\b"
+            r"[^.\n]{0,60}\b(?:remain|remains|is|are)\s+active\b",
             lowered,
         ):
             return 1, "="
@@ -250,7 +311,7 @@ def parse_document(document: Any, position: int = 0) -> ParsedRecord:
         "policy" in lowered
         or bool(
             re.search(
-                r"\b(?:requires?|requirement|eligibility criteria)\b",
+                r"\b(?:requires?|requirement|eligibility criteria|recruitment rule)\b",
                 lowered,
             )
         )
@@ -258,7 +319,7 @@ def parse_document(document: Any, position: int = 0) -> ParsedRecord:
 
     student_fact = bool(
         re.search(
-            r"\b(?:cgpa|backlogs?|arrears?|student record)\b",
+            r"\b(?:cgpa|grade point average|backlogs?|arrears?|student record)\b",
             lowered,
         )
     )
@@ -328,7 +389,6 @@ def parse_documents(documents: list[Any]) -> list[ParsedRecord]:
     for index, document in enumerate(documents):
         record = parse_document(document, position=index)
 
-        # One policy document can define multiple criteria.
         if record.kind == "policy":
             raw = " ".join(
                 (
