@@ -66,3 +66,28 @@ Rules engine, in this order:
 Make the criteria generic so a new criterion is one added entry, not a rewrite. Do not hardcode the demo case. For now, evidence can be the list of records used in the decision.
 
 Add tests/test_rules.py with: the demo case, draft ignored, final tightening the draft, correction flipping the answer, unofficial correction ignored, missing CGPA, conflicting equal-authority records. Run pytest, fix failures, commit ("Parser and rules engine"), and tell me what passed.
+
+
+## Prompt 4 — Minimal evidence selection and edge-case testing (verbatim)
+
+minimal evidence selection and edge-case testing. Create app/evidence.py and connect it to the engine.
+
+Evidence rules:
+- eligible: the current policy record(s) that state the criteria, plus exactly one current student record per criterion. For the demo case the result must be exactly ["D1", "D3", "D5"].
+- ineligible: cite only the policy rule that is failed and the student record that fails it. Do not cite criteria the student passed. If the failing record is an official correction, cite the correction and not the old record.
+- insufficient_info: cite the policy and the records that show the gap or the conflict (both records if equal authority).
+- Never cite drafts, informal messages or unrelated records. Never exceed 5 IDs. Cite a record only if removing it would break the proof.
+
+Then add tests/test_edge_cases.py with full 30-record packets (invent realistic noise records) for:
+1. Outdated draft is ignored.
+2. Draft says 7.0, final says 7.5, student has 7.2: ineligible, evidence is the final policy and the CGPA record.
+3. Official correction changes CGPA 7.2 to 6.8: ineligible, evidence is the policy and the correction.
+4. Misleading chat message is ignored.
+5. Missing CGPA: insufficient_info.
+6. Two equal-authority conflicting CGPAs: insufficient_info.
+7. Backlogs proven failed and CGPA missing: ineligible.
+8. A record about a different student or drive is ignored.
+9. Unrelated records are never cited.
+10. The API never returns duplicate, unknown, empty or more than five IDs, even for strange input.
+
+Run all tests, fix failures, commit ("Minimal evidence selection and edge cases"), and tell me honestly what passed and what you could not verify.

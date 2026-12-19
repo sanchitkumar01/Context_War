@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.evidence import select_evidence
 from app.parser import ParsedRecord, parse_documents
 
 
@@ -35,21 +36,21 @@ def _later(a: ParsedRecord, b: ParsedRecord) -> bool:
 
 
 def _resolve(records: list[ParsedRecord]) -> tuple[list[ParsedRecord], list[ParsedRecord]]:
-    relevant = [r for r in records if r.authority == "official"]
-    policies = [r for r in relevant if r.kind == "policy"]
-    facts = [r for r in relevant if r.kind == "student_fact"]
-    corrections = [r for r in relevant if r.kind == "correction"]
+    official = [r for r in records if r.authority == "official"]
+    policies = [r for r in official if r.kind == "policy"]
+    facts = [r for r in official if r.kind == "student_fact"]
+    corrections = [r for r in official if r.kind == "correction"]
 
-    # A final policy of the same subject supersedes its draft.
     final_keys = {_normal(p.subject) for p in policies if p.version == "final"}
     policies = [p for p in policies if not (p.version == "draft" and _normal(p.subject) in final_keys)]
 
     removed_ids: set[str] = set()
+    applicable_corrections: list[ParsedRecord] = []
     for correction in corrections:
-        # Explicit target references take precedence over heuristic matching.
         targets = set(correction.references)
         if targets:
             removed_ids.update(targets)
+            applicable_corrections.append(correction)
         else:
             candidates = [
                 fact for fact in facts
@@ -58,24 +59,24 @@ def _resolve(records: list[ParsedRecord]) -> tuple[list[ParsedRecord], list[Pars
                 and fact.criterion == correction.criterion
                 and _later(correction, fact)
             ]
-            removed_ids.update(f.id for f in candidates)
+            if candidates:
+                removed_ids.update(f.id for f in candidates)
+                applicable_corrections.append(correction)
     facts = [f for f in facts if f.id not in removed_ids]
-    current_facts = facts + corrections
-    return policies, current_facts
+    return policies, facts + applicable_corrections
 
 
-def _compare(actual: Any, operator: str | None, required: Any, policy_operator: str | None) -> bool | None:
+def _compare(actual: Any, required: Any, operator: str | None) -> bool | None:
     if actual is None or required is None:
         return None
-    op = policy_operator or operator or "="
     try:
-        if op in {">=", "≥"}:
+        if operator in {">=", "≥"}:
             return float(actual) >= float(required)
-        if op == ">":
+        if operator == ">":
             return float(actual) > float(required)
-        if op == "<=":
+        if operator == "<=":
             return float(actual) <= float(required)
-        if op == "<":
+        if operator == "<":
             return float(actual) < float(required)
         return float(actual) == float(required)
     except (TypeError, ValueError):
@@ -89,47 +90,47 @@ def evaluate(question: str, documents: list[Any]) -> dict[str, Any]:
     policies, facts = _resolve(scoped)
     policies = [p for p in policies if p.criterion != "other" and p.value is not None]
     if not policies:
-        return {"decision": "insufficient_info", "evidence": _minimal_ids(scoped)}
+        # No reliable policy means the decision cannot be proved.
+        usable = [r for r in scoped if r.authority == "official" and r.kind in {"policy", "student_fact", "correction"}]
+        return {"decision": "insufficient_info", "evidence": [usable[0].id] if usable and usable[0].id else []}
 
-    states: list[str] = []
-    used: list[ParsedRecord] = []
+    states: dict[str, str] = {}
+    current_by_criterion: dict[str, list[ParsedRecord]] = {}
     for policy in policies:
         matching = [f for f in facts if f.criterion == policy.criterion]
-        if not matching:
-            states.append("missing")
-            used.append(policy)
-            continue
-        # Corrections already replace old facts. Multiple remaining official values conflict.
-        values = {(f.value, f.operator) for f in matching}
-        if len(values) > 1:
-            states.append("conflicting")
-            used.extend([policy, *matching])
-            continue
-        fact = matching[-1]
-        result = _compare(fact.value, fact.operator, policy.value, policy.operator)
-        states.append("missing" if result is None else "met" if result else "failed")
-        used.extend([policy, fact])
+        current_by_criterion[policy.criterion] = matching
+        values = {f.value for f in matching}
+        if not matching or all(v is None for v in values):
+            states[policy.criterion] = "missing"
+        elif len(values) > 1:
+            states[policy.criterion] = "conflicting"
+        else:
+            fact = matching[-1]
+            outcome = _compare(fact.value, policy.value, policy.operator)
+            states[policy.criterion] = "missing" if outcome is None else "met" if outcome else "failed"
 
-    if "failed" in states:
+    failed = {criterion for criterion, state in states.items() if state == "failed"}
+    missing = {criterion for criterion, state in states.items() if state == "missing"}
+    conflicts = {
+        criterion: current_by_criterion[criterion]
+        for criterion, state in states.items() if state == "conflicting"
+    }
+
+    if failed:
         decision = "ineligible"
-        failed_index = states.index("failed")
-        policy = policies[failed_index]
-        fact = next((f for f in facts if f.criterion == policy.criterion), None)
-        used = [policy] + ([fact] if fact else [])
-    elif states and all(state == "met" for state in states):
+    elif states and all(state == "met" for state in states.values()):
         decision = "eligible"
     else:
         decision = "insufficient_info"
-    ids = list(dict.fromkeys(r.id for r in used if r and r.id))
-    if not ids:
-        ids = _minimal_ids(scoped)
-    return {"decision": decision, "evidence": ids[:5]}
 
-
-def _minimal_ids(records: list[ParsedRecord]) -> list[str]:
-    return [r.id for r in records if r.id][:1]
+    evidence = select_evidence(
+        decision, policies, facts,
+        failed_criteria=failed,
+        missing_criteria=missing,
+        conflicting_records=conflicts,
+    )
+    return {"decision": decision, "evidence": evidence}
 
 
 def decide(question: str, documents: list[Any]) -> dict[str, Any]:
-    """Public engine entry point retained for the API."""
     return evaluate(question, documents)
