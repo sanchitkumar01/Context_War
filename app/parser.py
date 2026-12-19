@@ -1,0 +1,129 @@
+"""Deterministic document parser for Context War records."""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+# Extend this registry to support another criterion without changing the engine.
+CRITERIA: dict[str, tuple[str, ...]] = {
+    "cgpa": (r"\bcgpa\b", r"\bgrade point average\b"),
+    "backlogs": (r"\b(?:active )?backlogs?\b", r"\barrears?\b"),
+}
+INFORMAL_MARKERS = ("chat", "whatsapp", "i heard", "rumour", "rumor", "forwarded")
+REFERENCE_RE = re.compile(
+    r"\b(?:supersedes?|replaces?|corrects?|amends?)\s+(?:record\s+)?(D[\w-]+)\b",
+    re.I,
+)
+NUMBER_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)")
+
+
+@dataclass
+class ParsedRecord:
+    id: str
+    kind: str = "other"
+    authority: str = "official"
+    version: str = "unknown"
+    subject: str | None = None
+    criterion: str = "other"
+    value: Any = None
+    operator: str | None = None
+    references: list[str] = field(default_factory=list)
+    position: int = 0
+    date: str | None = None
+    text: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _get(document: Any, key: str, default: Any = None) -> Any:
+    return getattr(document, key, default) if not isinstance(document, dict) else document.get(key, default)
+
+
+def _criterion(text: str) -> str:
+    lowered = text.lower()
+    for name, patterns in CRITERIA.items():
+        if any(re.search(pattern, lowered) for pattern in patterns):
+            return name
+    return "other"
+
+
+def _subject(text: str, kind: str) -> str | None:
+    # Prefer explicit subject phrases; policy/drive records commonly say "for Nexa".
+    patterns = (
+        r"\b(?:for|drive|company|at)\s+([A-Z][A-Za-z0-9&.-]*(?:\s+[A-Z][A-Za-z0-9&.-]*)?)",
+        r"\b(?:student|candidate)\s+([A-Z][a-z]+)\b",
+        r"\b([A-Z][a-z]+)\s+(?:has|have|holds|CGPA|backlogs?)\b",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, text)
+        if match:
+            candidate = match.group(1).strip()
+            if candidate.lower() not in {"the", "a", "an", "official"}:
+                return candidate
+    return None
+
+
+def _value_operator(text: str, criterion: str, kind: str) -> tuple[Any, str | None]:
+    lowered = text.lower()
+    if criterion == "cgpa":
+        match = re.search(
+            r"\bcgpa\b[^.\n]{0,70}?(?:at least|minimum|not less than|>=|≥|more than|>)?\s*(\d+(?:\.\d+)?)",
+            text, re.I,
+        )
+        if not match:
+            match = re.search(r"(\d+(?:\.\d+)?)\s*(?:cgpa|grade point)", text, re.I)
+        if match:
+            number = float(match.group(1))
+            if number.is_integer():
+                number = int(number)
+            prefix = text[max(0, match.start() - 35):match.start() + 1].lower()
+            if any(term in prefix for term in ("at least", "minimum", "not less than", ">=", "≥")):
+                return number, ">="
+            if "more than" in prefix or re.search(r">\s*$", prefix):
+                return number, ">"
+            return number, "="
+    if criterion == "backlogs":
+        if re.search(r"\b(?:no|zero|0)\s+(?:active\s+)?(?:backlogs?|arrears?)\b", lowered) or re.search(
+            r"\b(?:backlogs?|arrears?)\s*(?:=|:|are|is)?\s*0\b", lowered
+        ):
+            return 0, "="
+        match = re.search(r"\b(\d+)\s+(?:active\s+)?(?:backlogs?|arrears?)\b", lowered)
+        if match:
+            return int(match.group(1)), "="
+        if re.search(r"\b(?:has|have)\s+(?:an?\s+)?active\s+backlog\b", lowered):
+            return 1, "="
+    return None, None
+
+
+def parse_document(document: Any, position: int = 0) -> ParsedRecord:
+    doc_id = str(_get(document, "id", _get(document, "doc_id", _get(document, "document_id", ""))))
+    text = str(_get(document, "text", _get(document, "content", _get(document, "body", ""))) or "")
+    title = str(_get(document, "title", "") or "")
+    doc_type = str(_get(document, "type", "") or "")
+    combined = " ".join(part for part in (title, doc_type, text) if part)
+    lowered = combined.lower()
+
+    informal = any(marker in lowered for marker in INFORMAL_MARKERS)
+    correction = bool(re.search(r"\b(correct(?:ion|ed|s)?|amendment|updated record)\b", lowered))
+    policy = "policy" in lowered or bool(re.search(r"\b(?:requires?|requirement|eligibility criteria)\b", lowered))
+    student_fact = bool(re.search(r"\b(?:cgpa|backlogs?|arrears?|student record)\b", lowered))
+    kind = "correction" if correction else "policy" if policy else "student_fact" if student_fact else "other"
+
+    version = "draft" if re.search(r"\bdraft\b", lowered) else "final" if re.search(r"\b(final|approved|official policy)\b", lowered) else "unknown"
+    authority = "informal" if informal or re.search(r"\b(unofficial|rumou?r|forwarded)\b", lowered) else "official"
+    criterion = _criterion(combined)
+    value, operator = _value_operator(combined, criterion, kind)
+    references = list(dict.fromkeys(match.upper() for match in REFERENCE_RE.findall(combined)))
+    date_match = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", combined)
+    return ParsedRecord(
+        id=doc_id, kind=kind, authority=authority, version=version,
+        subject=_subject(combined, kind), criterion=criterion, value=value,
+        operator=operator, references=references, position=position,
+        date=date_match.group(1) if date_match else None, text=text,
+    )
+
+
+def parse_documents(documents: list[Any]) -> list[ParsedRecord]:
+    return [parse_document(document, position=index) for index, document in enumerate(documents)]

@@ -47,3 +47,22 @@ Requirements:
 Follow the current Vercel documentation for Python or FastAPI deployments. If you are unsure about a detail of the Vercel config, say so instead of guessing.
 
 Then run git init, make the first commit ("Skeleton, endpoint, validator, Vercel layout"), run pytest, fix failures, and tell me exactly what passed and what you could not verify.
+
+
+## Prompt 3 — Parser and rules engine (verbatim)
+
+the parser and the rules engine. Replace the stub in app/engine.py with real logic, split into app/parser.py and app/rules.py. Keep everything rule-based and deterministic, with no external API calls, so it is fast on Vercel.
+
+Parser: turn each document into a structured record with: id, kind (policy, student_fact, correction, other), authority (official or informal), version (draft, final or unknown), subject (student name or drive name if present), criterion (cgpa, backlogs, or other), value, operator, and references to other IDs (for example "supersedes D4", "corrects D7"). Handle phrasings such as "at least", "minimum", "not less than", ">=", "no active backlogs", "zero backlogs", "0 arrears". Treat words like chat, WhatsApp, "I heard", "rumour", "forwarded" as informal. Use the document title or type field if present.
+
+Rules engine, in this order:
+1. Identify the student and the drive from the question, and ignore records about other students or drives.
+2. Remove drafts that have a final version of the same policy.
+3. Remove student facts replaced by an official correction (explicit reference first, otherwise same student and same criterion with a later date or position).
+4. Remove informal records.
+5. Evaluate each criterion of the current policy against the current student record. Mark each as met, failed, missing or conflicting (two official records with different values and no correction between them).
+6. Decide: any failed means ineligible; all met means eligible; otherwise insufficient_info.
+
+Make the criteria generic so a new criterion is one added entry, not a rewrite. Do not hardcode the demo case. For now, evidence can be the list of records used in the decision.
+
+Add tests/test_rules.py with: the demo case, draft ignored, final tightening the draft, correction flipping the answer, unofficial correction ignored, missing CGPA, conflicting equal-authority records. Run pytest, fix failures, commit ("Parser and rules engine"), and tell me what passed.
