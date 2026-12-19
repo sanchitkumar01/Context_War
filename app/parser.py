@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 # Extend this registry to support another criterion without changing the engine.
@@ -126,4 +126,27 @@ def parse_document(document: Any, position: int = 0) -> ParsedRecord:
 
 
 def parse_documents(documents: list[Any]) -> list[ParsedRecord]:
-    return [parse_document(document, position=index) for index, document in enumerate(documents)]
+    parsed: list[ParsedRecord] = []
+    for index, document in enumerate(documents):
+        record = parse_document(document, position=index)
+        # A single policy document can define several independent criteria.
+        # Expand it into one rule per criterion while retaining the same source ID.
+        if record.kind == "policy":
+            raw = " ".join((
+                str(_get(document, "title", "") or ""),
+                str(_get(document, "type", "") or ""),
+                record.text,
+            ))
+            matched = [
+                name for name, patterns in CRITERIA.items()
+                if any(re.search(pattern, raw, re.I) for pattern in patterns)
+            ]
+            if len(matched) > 1:
+                for criterion in matched:
+                    value, operator = _value_operator(raw, criterion, record.kind)
+                    parsed.append(replace(
+                        record, criterion=criterion, value=value, operator=operator
+                    ))
+                continue
+        parsed.append(record)
+    return parsed
