@@ -69,7 +69,7 @@ def _value_operator(text: str, criterion: str, kind: str) -> tuple[Any, str | No
     lowered = text.lower()
     if criterion == "cgpa":
         match = re.search(
-            r"\bcgpa\b[^.\n]{0,70}?(?:at least|minimum|not less than|>=|≥|more than|>)?\s*(\d+(?:\.\d+)?)",
+            r"\bcgpa\b[^.\n]{0,70}?(?:(?:is|of)\s*)?(?:at least|minimum|not less than|>=|≥|more than|>)?\s*(\d+(?:\.\d+)?)",
             text, re.I,
         )
         if not match:
