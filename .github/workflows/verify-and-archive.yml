@@ -1,0 +1,38 @@
+name: Verify and package
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out full repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run full test suite
+        run: python -m pytest -q
+      - name: Create repository archive including .git
+        run: |
+          zip -r context-war-with-git.zip . \
+            -x ".venv/*" ".pytest_cache/*" "**/__pycache__/*" "*.pyc" ".vercel/*" "context-war-with-git.zip"
+      - name: Upload repository archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: context-war-with-git
+          path: context-war-with-git.zip
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
