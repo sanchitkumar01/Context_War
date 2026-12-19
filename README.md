@@ -67,7 +67,7 @@ Returns:
 
 ## Run locally
 
-Python 3.10+ is recommended.
+Python 3.10+ and Node.js are recommended. Install the Python dependencies and the Vercel CLI:
 
 ```bash
 python -m venv .venv
@@ -77,16 +77,19 @@ source .venv/bin/activate
 # .venv\\Scripts\\Activate.ps1
 
 pip install -r requirements.txt
-uvicorn app.main:app --reload
+npm install --global vercel
+vercel dev
 ```
 
-Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) for the API server only. The static UI is served by Vercel from `public/index.html`; for a one-command local UI/API experience, use the Vercel CLI as described below.
+Open [http://localhost:3000/](http://localhost:3000/) for the UI. `vercel dev` serves both the static page and API with the same routing shape used by Vercel.
 
 Health check:
 
 ```bash
-curl http://127.0.0.1:8000/api/health
+curl http://localhost:3000/api/health
 ```
+
+For API-only development without the Vercel CLI, run `uvicorn app.main:app --reload` after installing Uvicorn separately; the static UI is not served by that command.
 
 ## Run tests
 
