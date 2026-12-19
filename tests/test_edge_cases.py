@@ -131,3 +131,17 @@ def test_api_never_emits_invalid_evidence_for_strange_but_valid_documents():
         assert len(body["evidence"]) == len(set(body["evidence"]))
         assert set(body["evidence"]).issubset(set(ids))
         assert set(body) == {"decision", "evidence"}
+
+def test_correction_reference_is_parsed_and_old_record_removed():
+    from app.parser import parse_document
+    correction = parse_document({
+        "id": "C1",
+        "text": "Official correction to F1: Asha CGPA is 6.8."
+    })
+    assert correction.references == ["F1"]
+    result = evaluate("Is Asha eligible for Nexa?", packet(
+        ("P1", "Final policy for Nexa: CGPA at least 7.0."),
+        ("F1", "Official student record: Asha CGPA is 7.2."),
+        ("C1", "Official correction to F1: Asha CGPA is 6.8."),
+    ))
+    assert result == {"decision": "ineligible", "evidence": ["P1", "C1"]}
