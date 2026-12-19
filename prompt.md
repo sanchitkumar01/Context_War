@@ -1,18 +1,29 @@
 # Context War — Prompt Log
 
-## Prompt 1 — Problem understanding (analysis only)
+## Prompt 1 — Problem statement and understanding (verbatim)
 
 I'm working on a hackathon problem called "Context War". Before we build anything, I want to check that I understand it correctly. Please do not write code yet.
 
-Build an agent for a fictional campus placement office. Given a question and 30 short records, decide whether a student qualifies for a drive. Cite at most five records. A final policy replaces its draft; an official correction replaces the earlier record. Choose the smallest set of records proving the answer; read the full packet but return at most five citations. A proven disqualifier is enough to rule the student out; otherwise missing evidence or conflicting records of equal authority means insufficient information. Test outdated policies, misleading messages, and single-fact reversals.
+Problem statement:
+Build an agent for a fictional campus placement office. Given a question and 30 short records, decide whether a student qualifies for a drive. Cite at most five records.
+1. Read the policy, official student records and any corrections. A final policy replaces its draft. An official correction replaces the earlier record.
+2. Choose the smallest set of records that proves the answer. You can read the full packet. The five-record limit applies to the citations you return.
+3. A proven disqualifier is enough to rule the student out. Otherwise, flag missing evidence or conflicting records of equal authority as insufficient information.
+4. Test the agent on outdated policies, misleading messages and cases where a single changed fact reverses the answer.
+Demo case: Nexa requires a CGPA of at least 7.0 and zero active backlogs (D1). Asha has a 7.2 CGPA (D3) and no active backlogs (D5). A draft requires 7.5 (D2). Return "eligible" with D1, D3 and D5 for 100 points. Returning only D1 and D3 earns 88. Adding two unrelated records to the correct three earns 85.
+Required output: accept a case ID, question and documents at POST /api/context-war. Return JSON with "decision" (eligible, ineligible or insufficient_info) and "evidence" (one to five distinct document IDs). Duplicate, unknown or missing IDs, or more than five, invalidate the response.
 
-Demo: Nexa requires CGPA >= 7.0 and zero active backlogs (D1). Asha has 7.2 (D3) and no active backlogs (D5). Draft requires 7.5 (D2). Correct answer: eligible with D1, D3, D5. API: POST /api/context-war, JSON decision and evidence (1–5 distinct known document IDs).
+My understanding: the packet has policy records (draft and final), official student facts, official corrections, and noise such as rumours and unrelated records. The job is to remove outdated or unofficial records, check each criterion, decide, and then return the smallest set of records that proves the decision. Extra citations and missing citations both cost points.
 
-My understanding: records include draft/final policies, official facts/corrections, and noise. Resolve authority, check each criterion, decide, and return minimum sufficient evidence. Delivery: FastAPI plus small web UI in one GitHub repo, deployed on Vercel.
+Delivery plan: a Python FastAPI backend plus a small web UI, in one GitHub repo, deployed on Vercel. I will only push to GitHub and import the repo in Vercel, so the repo must work on Vercel without extra steps.
 
-Please assess understanding, list ambiguities with sensible defaults, and propose a Vercel-compatible architecture and limits. (Original full wording retained in conversation history.)
+Please:
+1. Tell me what you got right and what you got wrong or missed.
+2. List the ambiguities in the statement (for example the exact JSON field names for documents, what counts as "equal authority", and what to cite for ineligible versus insufficient_info), and propose a sensible default for each.
+3. Propose a simple architecture for the repo that works on Vercel (API as a Python serverless function, UI as static files), in a few bullet points. Mention any Vercel limits that could affect us (cold starts, timeouts, read-only filesystem).
+4. Keep it short and clear.
 
-## Prompt 2 — Skeleton, endpoint, validator, Vercel layout
+## Prompt 2 — Skeleton, endpoint, validator, Vercel layout (verbatim)
 
 the repo skeleton, the endpoint, the validator and the Vercel layout. Use the defaults you proposed.
 
