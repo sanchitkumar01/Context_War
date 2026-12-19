@@ -23,8 +23,10 @@ async def context_war(request: Request):
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Request body must be a JSON object")
     raw_docs = payload.get("documents")
-    if not isinstance(raw_docs, list) or not raw_docs:
+    if raw_docs is None or raw_docs == []:
         raise HTTPException(status_code=422, detail="At least one document is required")
+    if not isinstance(raw_docs, list):
+        raise HTTPException(status_code=400, detail="'documents' must be a list")
     try:
         parsed = ContextWarRequest.model_validate(payload)
     except ValidationError:
