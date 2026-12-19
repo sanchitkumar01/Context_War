@@ -12,7 +12,7 @@ CRITERIA: dict[str, tuple[str, ...]] = {
 }
 INFORMAL_MARKERS = ("chat", "whatsapp", "i heard", "rumour", "rumor", "forwarded")
 REFERENCE_RE = re.compile(
-    r"\b(?:supersedes?|replaces?|corrects?|amends?)\s+(?:record\s+)?(D[\w-]+)\b",
+    r"\\b(?:(?:supersedes?|replaces?|corrects?|amends?)\\s+(?:record\\s+)?|(?:correction|corrected record)\\s+(?:to|of)\\s+)(D[\\w-]+)\\b",
     re.I,
 )
 NUMBER_RE = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?)")
