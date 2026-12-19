@@ -91,3 +91,30 @@ Then add tests/test_edge_cases.py with full 30-record packets (invent realistic 
 10. The API never returns duplicate, unknown, empty or more than five IDs, even for strange input.
 
 Run all tests, fix failures, commit ("Minimal evidence selection and edge cases"), and tell me honestly what passed and what you could not verify.
+
+
+## Prompt 5 — Web UI, final Vercel config and push-ready repo (verbatim)
+
+the web UI, the final Vercel config and the push-ready repo. Do not change the backend logic.
+
+UI (public/index.html with plain HTML, CSS and JavaScript, no build step, no frameworks, no CDN-only dependencies that could break):
+- Dark theme, one page, clean and modern.
+- Left panel: Case ID field, Question field, a documents box where I can paste JSON, and a "Load demo" button that fills the Asha and Nexa demo packet (D1 to D5 at least, plus a few unrelated records). A "Run analysis" button.
+- Right panel: a large coloured decision badge (green eligible, red ineligible, amber insufficient_info), the cited records as cards with ID and text, and the raw JSON response in a small panel.
+- In the documents list, mark each record as "cited" or "not cited" so I can see which records were chosen. Muted style for uncited ones.
+- Call the API with a relative URL (/api/context-war) so it works on localhost and on Vercel without configuration.
+- Handle errors (invalid JSON, server error) with a clear message.
+- Show only what the API returns. No invented statistics, no confidence scores, no "RAG" or "AI-powered" claims.
+
+Deployment:
+- Finalise vercel.json so that "/" serves public/index.html and /api/* goes to the Python function. Make sure /api/context-war and /api/health both work.
+- Write a clear README.md: what the project does, the rules, how to run locally, how to run tests, an example curl for the demo case with the expected response, and a short "Deploy on Vercel" section.
+- Confirm .gitignore excludes __pycache__, .venv, .env, .vercel and .pytest_cache, and that no secrets are in the repo.
+
+Checks:
+1. Run the full test suite.
+2. Run the app locally, call the demo with curl, and show me the real response. If you can, also run "vercel dev" or an equivalent local check, and tell me clearly if you could not verify the Vercel setup.
+3. Commit ("UI, Vercel config, README").
+4. Give me the project as a zip as well, including the .git folder.
+
+Finally, give me an exact checklist for what I do next: create a GitHub repo, push, import the repo in Vercel (framework preset, root directory, any settings to change), and the URL paths to open to verify (/, /api/health, and a curl for POST /api/context-war). Also tell me the one thing I should verify manually before submitting.
