@@ -21,6 +21,14 @@ def test_aliases_extra_fields_and_string_ids():
 def test_empty_documents_is_422():
     assert client.post("/api/context-war", json={"documents": []}).status_code == 422
 
+def test_non_list_documents_is_not_422():
+    response = client.post("/api/context-war", json={"documents": "not-a-list"})
+    assert response.status_code == 400
+
+def test_missing_document_id_is_not_422_or_500():
+    response = client.post("/api/context-war", json={"documents": [{"content": "record"}]})
+    assert response.status_code == 400
+
 def test_engine_exception_never_500(monkeypatch):
     monkeypatch.setattr(main_module, "decide", lambda *_: (_ for _ in ()).throw(RuntimeError()))
     response = client.post("/api/context-war", json={
